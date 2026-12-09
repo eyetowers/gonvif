@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"reflect"
 	"testing"
 
@@ -12,6 +13,64 @@ import (
 
 	device "github.com/eyetowers/gonvif/pkg/generated/onvif/www_onvif_org/ver10/device/wsdl"
 )
+
+func TestSanitizeServiceURLUsesConfiguredOrigin(t *testing.T) {
+	// Given.
+	const base = "https://camera.example:8443/proxy/"
+	for _, test := range []struct {
+		name       string
+		advertised string
+		want       string
+	}{
+		{"absolute address", "http://device.example/onvif/services?mode=status#fragment", "https://camera.example:8443/onvif/services?mode=status"},
+		{"repeated leading slashes", "http://device.example//onvif/ptz", "https://camera.example:8443//onvif/ptz"},
+		{"relative escaped path and query", "onvif%2Fptz?mode=a%2Bb", "https://camera.example:8443/proxy/onvif%2Fptz?mode=a%2Bb"},
+		{"empty path and query", "http://device.example?", "https://camera.example:8443/?"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			// When.
+			got, err := sanitizeServiceURL(base, test.advertised)
+
+			// Then.
+			if err != nil {
+				t.Fatalf("sanitizing service URL: %v", err)
+			}
+			if got != test.want {
+				t.Errorf("sanitized service URL = %q, want %q", got, test.want)
+			}
+		})
+	}
+}
+
+func TestHTTPOrigin(t *testing.T) {
+	for _, test := range []struct {
+		input string
+		want  string
+	}{
+		{"http://Cam.example:80/onvif", "http://cam.example:80"},
+		{"http://cam.example/onvif", "http://cam.example:80"},
+		{"https://cam.example/onvif", "https://cam.example:443"},
+		{"http://cam.example:443/onvif", "http://cam.example:443"},
+		{"http://[::1]:80/onvif", "http://[::1]:80"},
+		{"http://[0:0::1]/onvif", "http://[::1]:80"},
+	} {
+		t.Run(test.input, func(t *testing.T) {
+			// Given.
+			u, err := url.Parse(test.input)
+			if err != nil {
+				t.Fatalf("parsing test URL: %v", err)
+			}
+
+			// When.
+			got := httpOrigin(u)
+
+			// Then.
+			if got != test.want {
+				t.Errorf("origin = %q, want %q", got, test.want)
+			}
+		})
+	}
+}
 
 func TestSOAPClientsRejectCrossOriginRedirects(t *testing.T) {
 	// Given.
