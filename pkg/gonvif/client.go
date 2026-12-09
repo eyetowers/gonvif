@@ -246,12 +246,8 @@ func serviceSOAPClient(
 }
 
 func UnauthorizedSOAPClient(serviceURL string, verbose bool) *soap.Client {
-	httpClient := http.DefaultClient
-	if verbose {
-		httpClient = verboseHTTPClient
-	}
 	client := soap.NewClient(serviceURL,
-		soap.WithHTTPClient(httpClient),
+		soap.WithHTTPClient(newSOAPHTTPClient(verbose)),
 	)
 	return client
 }
@@ -259,12 +255,8 @@ func UnauthorizedSOAPClient(serviceURL string, verbose bool) *soap.Client {
 func AuthorizedSOAPClient(
 	serviceURL, username, password string, verbose bool, diff time.Duration,
 ) *soap.Client {
-	httpClient := http.DefaultClient
-	if verbose {
-		httpClient = verboseHTTPClient
-	}
 	client := soap.NewClient(serviceURL,
-		soap.WithHTTPClient(httpClient),
+		soap.WithHTTPClient(newSOAPHTTPClient(verbose)),
 		soap.WithSOAPAuth(username, password),
 		soap.WithTimeDiff(diff),
 	)
