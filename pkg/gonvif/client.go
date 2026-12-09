@@ -207,24 +207,34 @@ func (c *impl) PTZ() (ptz.PTZ, error) {
 	return c.ptz, nil
 }
 
-func serviceURL(baseURL, suffix string) (string, error) {
+func sanitizeServiceURL(baseURL, advertisedURL string) (string, error) {
 	base, err := url.Parse(baseURL)
 	if err != nil {
 		return "", fmt.Errorf("malformed base URL: %w", err)
 	}
-	u, err := url.Parse(suffix)
-	if err != nil {
-		return "", fmt.Errorf("malformed service suffix URL: %w", err)
+	if base.Scheme == "" || base.Hostname() == "" {
+		return "", errors.New("malformed base URL: expected an absolute URL with a host")
 	}
-	return base.ResolveReference(u).String(), nil
-}
 
-func sanitizeServiceURL(baseURL, advertisedURL string) (string, error) {
-	u, err := url.Parse(advertisedURL)
+	advertised, err := url.Parse(advertisedURL)
 	if err != nil {
 		return "", fmt.Errorf("malformed service advertised URL: %w", err)
 	}
-	return serviceURL(baseURL, u.RequestURI())
+	if advertised.Opaque != "" {
+		return "", errors.New("malformed service advertised URL: expected a hierarchical URL")
+	}
+
+	// Resolve only the advertised path and query so the configured origin is retained.
+	ref := &url.URL{
+		Path:       advertised.Path,
+		RawPath:    advertised.RawPath,
+		RawQuery:   advertised.RawQuery,
+		ForceQuery: advertised.ForceQuery,
+	}
+	if ref.Path == "" {
+		ref.Path = "/"
+	}
+	return base.ResolveReference(ref).String(), nil
 }
 
 func unauthorizedServiceSOAPClient(baseURL, advertisedURL string, verbose bool) (*soap.Client, error) {
@@ -246,12 +256,8 @@ func serviceSOAPClient(
 }
 
 func UnauthorizedSOAPClient(serviceURL string, verbose bool) *soap.Client {
-	httpClient := http.DefaultClient
-	if verbose {
-		httpClient = verboseHTTPClient
-	}
 	client := soap.NewClient(serviceURL,
-		soap.WithHTTPClient(httpClient),
+		soap.WithHTTPClient(newSOAPHTTPClient(verbose)),
 	)
 	return client
 }
@@ -259,12 +265,8 @@ func UnauthorizedSOAPClient(serviceURL string, verbose bool) *soap.Client {
 func AuthorizedSOAPClient(
 	serviceURL, username, password string, verbose bool, diff time.Duration,
 ) *soap.Client {
-	httpClient := http.DefaultClient
-	if verbose {
-		httpClient = verboseHTTPClient
-	}
 	client := soap.NewClient(serviceURL,
-		soap.WithHTTPClient(httpClient),
+		soap.WithHTTPClient(newSOAPHTTPClient(verbose)),
 		soap.WithSOAPAuth(username, password),
 		soap.WithTimeDiff(diff),
 	)
